@@ -34,8 +34,37 @@
   let done = false;
   const video = document.getElementById('video');
   const statusBox = document.getElementById('status');
+  const returnUrl = new URLSearchParams(window.location.search).get('returnUrl');
 
   function setStatus(message){ statusBox.textContent = message; }
+
+  function returnResultToForm(qrText){
+    // Thu gui ve tab mo scanner truoc; neu iOS khong cung cap window.opener thi chuyen huong ve form.
+    if (window.opener && !window.opener.closed) {
+      try {
+        window.opener.postMessage({type:'PXSX_QR_RESULT', text:qrText}, '*');
+        setStatus('Đã gửi mã QR về PXSX-VT. Anh có thể quay lại tab biểu mẫu.');
+        setTimeout(() => window.close(), 900);
+        return;
+      } catch (error) {
+        console.warn('Không gửi được qua window.opener, chuyển sang đường lui:', error);
+      }
+    }
+
+    if (returnUrl) {
+      try {
+        const destination = new URL(returnUrl);
+        // Fragment được xử lý ở trình duyệt, không cần gửi mã QR qua máy chủ Apps Script.
+        destination.hash = 'qr=' + encodeURIComponent(qrText);
+        setStatus('Quét thành công. Đang quay lại biểu mẫu PXSX-VT...');
+        window.location.replace(destination.toString());
+        return;
+      } catch (error) {
+        console.error('Đường dẫn quay về không hợp lệ:', error);
+      }
+    }
+    setStatus('Đã quét được mã nhưng không có đường dẫn biểu mẫu để trả kết quả. Hãy mở lại biểu mẫu PXSX-VT rồi nhấn Quét QR.');
+  }
 
   async function startScanner(){
     done = false;
@@ -60,13 +89,7 @@
           const text = result.getText();
           setStatus('Quét thành công. Đang gửi mã về biểu mẫu...');
           if (controls) controls.stop();
-          if (window.opener && !window.opener.closed) {
-            window.opener.postMessage({type:'PXSX_QR_RESULT', text:text}, '*');
-            setStatus('Đã gửi mã QR về PXSX-VT. Anh có thể đóng tab này.');
-            setTimeout(() => window.close(), 900);
-          } else {
-            setStatus('Không tìm thấy tab PXSX-VT đã mở trang quét. Hãy quay lại biểu mẫu và nhấn quét QR lại.');
-          }
+          returnResultToForm(text);
         }
         if (err && !(err instanceof ZXing.NotFoundException)) {
           console.error(err);
